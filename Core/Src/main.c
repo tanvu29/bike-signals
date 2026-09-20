@@ -1,4 +1,3 @@
-/* USER CODE BEGIN Header */
 /**
   ******************************************************************************
   * @file           : main.c
@@ -15,196 +14,184 @@
   *
   ******************************************************************************
   */
-/* USER CODE END Header */
-/* Includes ------------------------------------------------------------------*/
+
+
+/*
+ * ON-BOARD LED: PA5
+ * USER BUTTON: PC13
+ */
+
 #include "main.h"
 
-/* Private includes ----------------------------------------------------------*/
-/* USER CODE BEGIN Includes */
+#define RCC_BASE 0x40023800
+#define EXTI_BASE 0x40013C00
+#define SYSCFG_BASE 0x40013800
+#define GPIOA_BASE 0x40020000
+#define GPIOC_BASE 0x40020800
+#define TIM2_BASE 0x40000000
 
-/* USER CODE END Includes */
+#define RCC_AHB1ENR (*(volatile uint32_t *) (RCC_BASE + 0x30))
+#define RCC_APB1ENR (*(volatile uint32_t *) (RCC_BASE + 0x40))
+#define RCC_APB2ENR (*(volatile uint32_t *) (RCC_BASE + 0x44))
 
-/* Private typedef -----------------------------------------------------------*/
-/* USER CODE BEGIN PTD */
+#define EXTI_IMR (*(volatile uint32_t *) (EXTI_BASE + 0x00)) // interrupt mask register
+#define EXTI_FTSR (*(volatile uint32_t *) (EXTI_BASE + 0x0C)) // falling trigger selection register
+#define EXTI_PR (*(volatile uint32_t *) (EXTI_BASE + 0x14)) // pending register
 
-/* USER CODE END PTD */
+#define SYSCFG_EXTICR4 (*(volatile uint32_t *) (SYSCFG_BASE + 0x14)) // EXTIx mapping for pins 12-15
 
-/* Private define ------------------------------------------------------------*/
-/* USER CODE BEGIN PD */
+#define TIM2_CR1 (*(volatile uint32_t *) (TIM2_BASE + 0x00)) // control register
+#define TIM2_PSC (*(volatile uint32_t *) (TIM2_BASE + 0x28)) // prescaler register
+#define TIM2_ARR (*(volatile uint32_t *) (TIM2_BASE + 0x2C)) // auto-reload register
 
-/* USER CODE END PD */
+#define TIM2_CCMR1 (*(volatile uint32_t *) (TIM2_BASE + 0x18)) // capture/compare mode register 1
+#define TIM2_CCER (*(volatile uint32_t *) (TIM2_BASE + 0x20)) // capture/compare enable register
+#define TIM2_CCR1 (*(volatile uint32_t *) (TIM2_BASE + 0x34)) // capture/compare register 1
 
-/* Private macro -------------------------------------------------------------*/
-/* USER CODE BEGIN PM */
+#define TIM2_DIER (*(volatile uint32_t *) (TIM2_BASE + 0x0C)) // DMA/interrupt enable register
+#define TIM2_SR (*(volatile uint32_t *) (TIM2_BASE + 0x10)) // status register (bit 0 = Update Interrupt Flag)
 
-/* USER CODE END PM */
 
-/* Private variables ---------------------------------------------------------*/
+// ON-BOARD LED (PA5)
+#define GPIOA_MODER (*(volatile uint32_t *) (GPIOA_BASE + 0x00)) // want alternate function mode
+#define GPIOA_AFRL (*(volatile uint32_t *) (GPIOA_BASE + 0x20)) // using PA5 -> ARFL
+#define GPIOA_ODR (*(volatile uint32_t *) (GPIOA_BASE + 0x14)) // for toggling LED state
 
-/* USER CODE BEGIN PV */
+// USER BUTTON (PC13)
+#define GPIOC_MODER (*(volatile uint32_t *) (GPIOC_BASE + 0x00)) // want input mode
 
-/* USER CODE END PV */
 
-/* Private function prototypes -----------------------------------------------*/
-void SystemClock_Config(void);
-static void MX_GPIO_Init(void);
-/* USER CODE BEGIN PFP */
+volatile uint8_t button_pressed = 0;
+volatile uint8_t toggle = 0;
+volatile uint8_t led_on = 0;
 
-/* USER CODE END PFP */
+// FSM for the LED modes
+typedef enum {
+	OFF,
+	SOLID,
+	BLINK,
+	NUM_STATES
+} State;
 
-/* Private user code ---------------------------------------------------------*/
-/* USER CODE BEGIN 0 */
+State state = OFF;
 
-/* USER CODE END 0 */
-
-/**
-  * @brief  The application entry point.
-  * @retval int
-  */
-int main(void)
-{
-
-  /* USER CODE BEGIN 1 */
-
-  /* USER CODE END 1 */
-
-  /* MCU Configuration--------------------------------------------------------*/
-
-  /* Reset of all peripherals, Initializes the Flash interface and the Systick. */
-  HAL_Init();
-
-  /* USER CODE BEGIN Init */
-
-  /* USER CODE END Init */
-
-  /* Configure the system clock */
-  SystemClock_Config();
-
-  /* USER CODE BEGIN SysInit */
-
-  /* USER CODE END SysInit */
-
-  /* Initialize all configured peripherals */
-  MX_GPIO_Init();
-  /* USER CODE BEGIN 2 */
-
-  /* USER CODE END 2 */
-
-  /* Infinite loop */
-  /* USER CODE BEGIN WHILE */
-  while (1)
-  {
-    /* USER CODE END WHILE */
-
-    /* USER CODE BEGIN 3 */
-  }
-  /* USER CODE END 3 */
+State next_state(State current) {
+	return (current + 1) % NUM_STATES;
 }
 
-/**
-  * @brief System Clock Configuration
-  * @retval None
-  */
-void SystemClock_Config(void)
-{
-  RCC_OscInitTypeDef RCC_OscInitStruct = {0};
-  RCC_ClkInitTypeDef RCC_ClkInitStruct = {0};
 
-  /** Configure the main internal regulator output voltage
-  */
-  __HAL_RCC_PWR_CLK_ENABLE();
-  __HAL_PWR_VOLTAGESCALING_CONFIG(PWR_REGULATOR_VOLTAGE_SCALE1);
+void LED_INIT(void) {
+	RCC_AHB1ENR |= (1U << 0); // enable GPIOA clock
 
-  /** Initializes the RCC Oscillators according to the specified parameters
-  * in the RCC_OscInitTypeDef structure.
-  */
-  RCC_OscInitStruct.OscillatorType = RCC_OSCILLATORTYPE_HSE;
-  RCC_OscInitStruct.HSEState = RCC_HSE_BYPASS;
-  RCC_OscInitStruct.PLL.PLLState = RCC_PLL_ON;
-  RCC_OscInitStruct.PLL.PLLSource = RCC_PLLSOURCE_HSE;
-  RCC_OscInitStruct.PLL.PLLM = 4;
-  RCC_OscInitStruct.PLL.PLLN = 180;
-  RCC_OscInitStruct.PLL.PLLP = RCC_PLLP_DIV2;
-  RCC_OscInitStruct.PLL.PLLQ = 2;
-  RCC_OscInitStruct.PLL.PLLR = 2;
-  if (HAL_RCC_OscConfig(&RCC_OscInitStruct) != HAL_OK)
-  {
-    Error_Handler();
-  }
-
-  /** Activate the Over-Drive mode
-  */
-  if (HAL_PWREx_EnableOverDrive() != HAL_OK)
-  {
-    Error_Handler();
-  }
-
-  /** Initializes the CPU, AHB and APB buses clocks
-  */
-  RCC_ClkInitStruct.ClockType = RCC_CLOCKTYPE_HCLK|RCC_CLOCKTYPE_SYSCLK
-                              |RCC_CLOCKTYPE_PCLK1|RCC_CLOCKTYPE_PCLK2;
-  RCC_ClkInitStruct.SYSCLKSource = RCC_SYSCLKSOURCE_PLLCLK;
-  RCC_ClkInitStruct.AHBCLKDivider = RCC_SYSCLK_DIV1;
-  RCC_ClkInitStruct.APB1CLKDivider = RCC_HCLK_DIV4;
-  RCC_ClkInitStruct.APB2CLKDivider = RCC_HCLK_DIV2;
-
-  if (HAL_RCC_ClockConfig(&RCC_ClkInitStruct, FLASH_LATENCY_5) != HAL_OK)
-  {
-    Error_Handler();
-  }
+	// Set PA5 to output mode (5*2 = pin 5, 2 bits per pin)
+	GPIOA_MODER &= ~(0x3U << (5 * 2)); // write 00 (clear)
+	GPIOA_MODER |= (0x1U << (5 * 2)); // write 01 (output)
 }
 
-/**
-  * @brief GPIO Initialization Function
-  * @param None
-  * @retval None
-  */
-static void MX_GPIO_Init(void)
-{
-  /* USER CODE BEGIN MX_GPIO_Init_1 */
+void BUTTON_INIT(void) {
+	RCC_AHB1ENR |= (1U << 2); // enable GPIOC clock
+	RCC_APB2ENR |= (1U << 14); // enable SYSCFG clock (for EXTI)
 
-  /* USER CODE END MX_GPIO_Init_1 */
+	// Set PC13 to input mode (13*2 = pin 13, 2 bits per pin)
+	GPIOC_MODER &= ~(0x3U << (13 * 2)); // write 00 (input)
 
-  /* GPIO Ports Clock Enable */
-  __HAL_RCC_GPIOH_CLK_ENABLE();
-  __HAL_RCC_GPIOA_CLK_ENABLE();
+	// Enable EXTI on PC13
+	SYSCFG_EXTICR4 &= ~(0xFU << 4); // write 0000 to EXTI13 (clear)
+	SYSCFG_EXTICR4 |= (0x2U << 4); // write 0010 to EXTI13 (PCx port)
 
-  /* USER CODE BEGIN MX_GPIO_Init_2 */
+	// Set PC13 to falling edge trigger enabled
+	EXTI_FTSR |= (1U << 13); // bit[13] = 1 (enable)
 
-  /* USER CODE END MX_GPIO_Init_2 */
+	// Set PC13 interrupt request to unmasked
+	EXTI_IMR |= (1U << 13); // bit[13] = 1 (enable)
+
+	NVIC_SetPriority(EXTI15_10_IRQn, 0);
+	NVIC_EnableIRQ(EXTI15_10_IRQn);
 }
 
-/* USER CODE BEGIN 4 */
+void TIMER_INIT(void) {
+	RCC_APB1ENR |= (1U << 0); // enable TIM2 clock
 
-/* USER CODE END 4 */
+	TIM2_PSC = 16000 - 1; // prescale to 1 kHz
+	TIM2_ARR = 250 - 1; // target frequency = 4 Hz
 
-/**
-  * @brief  This function is executed in case of error occurrence.
-  * @retval None
-  */
-void Error_Handler(void)
-{
-  /* USER CODE BEGIN Error_Handler_Debug */
-  /* User can add his own implementation to report the HAL error return state */
-  __disable_irq();
-  while (1)
-  {
-  }
-  /* USER CODE END Error_Handler_Debug */
+	TIM2_DIER |= (1U << 0); // bit[0] = 1 (update interrupt enable)
+
+	TIM2_CR1 |= (1U << 0); // bit[0] = 1 (counter enable)
+
+	NVIC_SetPriority(TIM2_IRQn, 0);
+	NVIC_EnableIRQ(TIM2_IRQn);
 }
-#ifdef USE_FULL_ASSERT
-/**
-  * @brief  Reports the name of the source file and the source line number
-  *         where the assert_param error has occurred.
-  * @param  file: pointer to the source file name
-  * @param  line: assert_param error line source number
-  * @retval None
-  */
-void assert_failed(uint8_t *file, uint32_t line)
-{
-  /* USER CODE BEGIN 6 */
-  /* User can add his own implementation to report the file name and line number,
-     ex: printf("Wrong parameters value: file %s on line %d\r\n", file, line) */
-  /* USER CODE END 6 */
+
+void LED_RESET(void) {
+	GPIOA->BSRR |= (1U << (5+16)); // atomic reset
+	led_on = 0;
 }
-#endif /* USE_FULL_ASSERT */
+
+void LED_SET(void) {
+	GPIOA->BSRR |= (1U << 5); // atomic set
+	led_on = 1;
+}
+
+void LED_BLINK(void) {
+	if (toggle) {
+		toggle = 0; // clear toggle flag
+
+		if (led_on) {
+			LED_RESET();
+		}
+		else {
+			LED_SET();
+		}
+	}
+}
+
+void BUTTON_DETECT(void) {
+	if (button_pressed == 1) {
+		button_pressed = 0; // clear pressed flag
+
+		state = next_state(state);
+	}
+}
+
+int main(void) {
+	LED_INIT();
+	BUTTON_INIT();
+	TIMER_INIT();
+
+	while (1) {
+		BUTTON_DETECT();
+
+		switch (state) {
+			case OFF:
+				LED_RESET();
+				break;
+			case SOLID:
+				LED_SET();
+				break;
+			case BLINK:
+				LED_BLINK();
+				break;
+		}
+	}
+}
+
+void EXTI15_10_IRQHandler(void) {
+	if (EXTI_PR & (1U << 13)) {
+		EXTI_PR |= (1U << 13); // clear pending flag
+
+		button_pressed = 1; // set pressed flag
+	}
+}
+
+void TIM2_IRQHandler(void) {
+	if (TIM2_SR & (1U << 0)) {
+		TIM2_SR &= ~(1U << 0); // clear Update Interrupt Flag
+
+		if (state == BLINK) {
+			toggle = 1; // set toggle flag
+		}
+	}
+}
+
+
