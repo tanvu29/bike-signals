@@ -124,12 +124,12 @@ void TIMER_INIT(void) {
 }
 
 void LED_RESET(void) {
-	GPIOA->BSRR |= (1U << (5+16)); // atomic reset
+	GPIOA->BSRR = (1U << (5+16)); // atomic reset
 	led_on = 0;
 }
 
 void LED_SET(void) {
-	GPIOA->BSRR |= (1U << 5); // atomic set
+	GPIOA->BSRR = (1U << 5); // atomic set
 	led_on = 1;
 }
 
@@ -177,8 +177,12 @@ int main(void) {
 }
 
 void EXTI15_10_IRQHandler(void) {
+
+	// EXTI_PR is a W1C (write-1-to-clear) register - use direct assignment instead of
+	// read-modify-write, otherwise you are unintentionally clearing other bits
+
 	if (EXTI_PR & (1U << 13)) {
-		EXTI_PR |= (1U << 13); // clear pending flag
+		EXTI_PR = (1U << 13); // clear pending flag using direct assignment
 
 		button_pressed = 1; // set pressed flag
 	}
@@ -193,5 +197,6 @@ void TIM2_IRQHandler(void) {
 		}
 	}
 }
+
 
 
